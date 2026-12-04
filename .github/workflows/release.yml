@@ -1,0 +1,48 @@
+name: Publish reviewed wrapper
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wrapper-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - run: node scripts/publication-check.mjs
+      - run: npm ci && npm run typecheck && npm test
+        working-directory: source/bridge-framework
+      - run: npm ci && npm run typecheck && npm test
+        working-directory: source/keet-connector
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools
+      - run: |
+          report=$(bash scripts/qualify-linux.sh)
+          jq -e '.status == "unchanged"' <<< "$report"
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Publish the reviewed source at the verified commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="wrapper-${GITHUB_SHA:0:12}"
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          git archive --format=tar.gz --prefix=keet-bridge/ "$GITHUB_SHA" > "$RUNNER_TEMP/keet-bridge-source.tar.gz"
+          gh release create "$tag" "$RUNNER_TEMP/keet-bridge-source.tar.gz" \
+            --target "$GITHUB_SHA" --title "Keet bridge wrapper $tag" --generate-notes
