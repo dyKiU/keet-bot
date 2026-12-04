@@ -40,7 +40,9 @@ See the framework package for bot and provider configuration.
 
 ### Repository setup
 
-Enable GitHub Actions and allow Actions to create pull requests. The pin and publishing jobs use the repository's built-in `GITHUB_TOKEN` with job-specific permissions. The pin job dispatches CI and qualification directly on its pin branch, because GitHub can hold the checks triggered by a token-created PR for approval. Automated updates only propose a qualified pin. Code PRs from contributors and repair agents go through maintainer review, and merging stays a maintainer action.
+The pin job uses a dedicated GitHub App. Register a private App with webhooks inactive, grant **Contents** and **Pull requests** read/write, and install it on this repository alone. Add its **Client ID** as the Actions repository variable `KEET_PIN_APP_CLIENT_ID` and its generated private key as the Actions repository secret `KEET_PIN_APP_PRIVATE_KEY`. GitHub grants Metadata read automatically. Keep the App off the bypass list for the `main` ruleset.
+
+Run **Upstream compatibility** on `main` with **Verify the pin App credentials without opening a pull request** selected to validate the installation and repository scope. The scheduled job uses a short-lived token to push a pin-only branch and open its PR. The App-authored PR triggers normal CI. The built-in token continues to handle release publishing and issue reporting. Code PRs from contributors and repair agents go through maintainer review, and merging stays a maintainer action.
 
 For optional automated repairs, install the Cursor/Grok Build GitHub integration on this repository and set a repo-specific `CURSOR_API_KEY`. Select **Launch a repair agent** when manually running Upstream compatibility on `main`. The agent receives the public repository, immutable candidate digests, and the compatibility issue link. Review the draft PR before merge and dispatch publishing separately.
 

@@ -47,14 +47,6 @@ if [[ "$status" == qualified ]]; then
     gh pr create --base main --head "$branch" --title "Qualify $title" \
       --body "The disposable compatibility check passed. Review the pin and its run: $run_url"
   fi
-  # Token-opened PR events may await approval. Dispatch on the exact pin branch.
-  for workflow in ci.yml upstream.yml; do
-    runs=$(gh run list --workflow "$workflow" --event workflow_dispatch --commit "$commit" \
-      --limit 1 --json databaseId --jq 'length')
-    if [[ "$runs" == 0 ]]; then
-      gh workflow run "$workflow" --ref "$branch"
-    fi
-  done
   exit 0
 fi
 

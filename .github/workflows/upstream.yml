@@ -4,6 +4,10 @@ on:
     - cron: '17 6 * * *'
   workflow_dispatch:
     inputs:
+      check_pin_app:
+        description: 'Verify the pin App credentials without opening a pull request'
+        type: boolean
+        default: false
       launch_repair_agent:
         description: 'Launch a repair agent if this run finds an RPC incompatibility'
         type: boolean
@@ -22,6 +26,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   qualify:
+    if: github.event_name != 'workflow_dispatch' || !inputs.check_pin_app
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -46,24 +51,44 @@ jobs:
           printf '## Keet Linux x64 compatibility\n\n\x60\x60\x60json\n%s\n\x60\x60\x60\n' "$report" >> "$GITHUB_STEP_SUMMARY"
           [[ "$status" == qualified || "$status" == unchanged ]]
   pin-refresh:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.qualify.outputs.status == 'qualified'
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.check_pin_app) ||
+      (needs.qualify.result == 'success' && needs.qualify.outputs.status == 'qualified'))
     needs: qualify
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      actions: write
-      contents: write
-      pull-requests: write
+    permissions: {}
     steps:
+      - name: Create a repository-scoped pin App token
+        id: pin-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.KEET_PIN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.KEET_PIN_APP_PRIVATE_KEY }}
+          repositories: ${{ github.repository }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Check the token's repository access
+        if: github.event_name == 'workflow_dispatch' && inputs.check_pin_app
+        env:
+          GH_TOKEN: ${{ steps.pin-app.outputs.token }}
+        run: |
+          gh api installation/repositories | jq -e --arg repo "$GITHUB_REPOSITORY" '
+            ([.repositories[].full_name] == [$repo]) and .total_count == 1'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: github.event_name != 'workflow_dispatch' || !inputs.check_pin_app
         with:
           fetch-depth: 0
+          token: ${{ steps.pin-app.outputs.token }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        if: github.event_name != 'workflow_dispatch' || !inputs.check_pin_app
         with:
           node-version: 22
       - name: Propose the qualified pin
+        if: github.event_name != 'workflow_dispatch' || !inputs.check_pin_app
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.pin-app.outputs.token }}
           REPORT: ${{ needs.qualify.outputs.report }}
         run: bash scripts/propose-update.sh
   repair:
