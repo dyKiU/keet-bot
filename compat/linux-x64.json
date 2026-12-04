@@ -1,0 +1,8 @@
+{
+  "appVersion": "4.27.1",
+  "archiveSha256": "15294738f995497a599f8a59d58ce661ac163f56b017618412e61414cc2a0441",
+  "workerSha256": "557d64addbf6691f6ae9b2914a1f54dd92d32529b8c08b2c308821d2bbfd0689",
+  "coreVersion": "4.27.3",
+  "abi": 41,
+  "requiredMethods": 20
+}

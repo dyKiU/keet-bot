@@ -1,0 +1,38 @@
+{
+  "name": "keet-bridge",
+  "version": "0.2.0",
+  "description": "V2 messaging-to-agent framework with a generic connector interface",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "cli/",
+    "src/",
+    "scripts/demo.mjs",
+    "scripts/bridge-bot.mjs",
+    "NOTICE"
+  ],
+  "bin": {
+    "keet-bridge": "./cli/keet-bridge.mjs"
+  },
+  "scripts": {
+    "test": "node --test --import tsx test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "demo": "node --import tsx scripts/demo.mjs",
+    "bot": "node --import tsx scripts/bridge-bot.mjs",
+    "prepublish:safety": "node scripts/prepublish-safety.mjs",
+    "prepack": "npm run prepublish:safety"
+  },
+  "license": "ISC",
+  "devDependencies": {
+    "@types/node": "^25.6.0",
+    "typescript": "^6.0.2"
+  },
+  "dependencies": {
+    "tsx": "^4.23.0"
+  },
+  "exports": {
+    "./*": "./src/*.ts"
+  }
+}

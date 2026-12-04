@@ -1,0 +1,84 @@
+name: Upstream compatibility
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - source/keet-connector/**
+      - source/bridge-framework/**
+      - compat/**
+      - scripts/**
+      - .github/workflows/upstream.yml
+permissions:
+  contents: read
+concurrency:
+  group: keet-upstream-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      report: ${{ steps.candidate.outputs.report }}
+      status: ${{ steps.candidate.outputs.status }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools
+      - run: npm ci && npm ci --prefix ../bridge-framework
+        working-directory: source/keet-connector
+      - id: candidate
+        shell: bash
+        run: |
+          report=$(bash scripts/qualify-linux.sh)
+          status=$(jq -er '.status' <<< "$report")
+          printf 'report=%s\nstatus=%s\n' "$report" "$status" >> "$GITHUB_OUTPUT"
+          printf '## Keet Linux x64 compatibility\n\n\x60\x60\x60json\n%s\n\x60\x60\x60\n' "$report" >> "$GITHUB_STEP_SUMMARY"
+          [[ "$status" == qualified || "$status" == unchanged ]]
+  pin-refresh:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.qualify.outputs.status == 'qualified'
+    needs: qualify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Propose the qualified pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT: ${{ needs.qualify.outputs.report }}
+        run: bash scripts/propose-update.sh
+  repair:
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.qualify.outputs.status == 'incompatible'
+    needs: qualify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Open a compatibility issue and optionally launch a repair agent
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          REPORT: ${{ needs.qualify.outputs.report }}
+        run: bash scripts/propose-update.sh

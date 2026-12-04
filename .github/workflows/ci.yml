@@ -1,0 +1,24 @@
+name: Bridge CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - run: node scripts/publication-check.mjs
+      - run: npm ci && npm run typecheck && npm test && npm run demo
+        working-directory: source/bridge-framework
+      - run: npm ci && npm run typecheck && npm test
+        working-directory: source/keet-connector
