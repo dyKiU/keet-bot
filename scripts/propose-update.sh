@@ -16,18 +16,45 @@ run_url="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
 if [[ "$status" == qualified ]]; then
   branch="keet/pin-$digest"
-  if gh pr list --state all --head "$branch" --json number --jq 'length > 0' | grep -qx true; then
+  ref="refs/heads/$branch"
+  pin=compat/linux-x64.json
+  pr_state=$(gh pr list --state all --head "$branch" --base main --limit 1 --json state --jq '.[0].state // empty')
+  if [[ "$pr_state" == CLOSED || "$pr_state" == MERGED ]]; then
     exit 0
   fi
-  git switch -c "$branch"
-  jq '.candidate' <<< "$report" >compat/linux-x64.json
-  git add compat/linux-x64.json
-  node scripts/publication-check.mjs
-  git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-    commit -m "Qualify $title"
-  git push origin "HEAD:refs/heads/$branch"
-  gh pr create --base main --head "$branch" --title "Qualify $title" \
-    --body "The disposable compatibility check passed. Review the pin and its run: $run_url"
+
+  remote_ref=$(git ls-remote --heads origin "$ref")
+  if [[ -z "$remote_ref" ]]; then
+    git switch -c "$branch"
+    jq '.candidate' <<< "$report" >"$pin"
+    git add "$pin"
+    node scripts/publication-check.mjs
+    git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+      commit -m "Qualify $title"
+    commit=$(git rev-parse HEAD)
+    git push origin "$commit:$ref"
+  else
+    git fetch --no-tags origin "$ref"
+    commit=$(git rev-parse FETCH_HEAD)
+    read -r -a parents <<< "$(git show -s --format=%P "$commit")"
+    [[ ${#parents[@]} == 1 ]]
+    git merge-base --is-ancestor "${parents[0]}" HEAD
+    [[ "$(git diff-tree --no-commit-id --name-only -r "$commit")" == "$pin" ]]
+    [[ "$(git show "$commit:$pin" | jq -cS .)" == "$(jq -cS .candidate <<< "$report")" ]]
+  fi
+
+  if [[ -z "$pr_state" ]]; then
+    gh pr create --base main --head "$branch" --title "Qualify $title" \
+      --body "The disposable compatibility check passed. Review the pin and its run: $run_url"
+  fi
+  # Token-opened PR events may await approval. Dispatch on the exact pin branch.
+  for workflow in ci.yml upstream.yml; do
+    runs=$(gh run list --workflow "$workflow" --event workflow_dispatch --commit "$commit" \
+      --limit 1 --json databaseId --jq 'length')
+    if [[ "$runs" == 0 ]]; then
+      gh workflow run "$workflow" --ref "$branch"
+    fi
+  done
   exit 0
 fi
 
