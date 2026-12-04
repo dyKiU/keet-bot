@@ -18,6 +18,7 @@ import {
   type Keet418Api,
 } from "./keet418-rpc.js";
 import { assertCurrentKeetBundleCompatible } from "./keet-current-compat.js";
+import { assertKeetWorkerSha256 } from "./worker-integrity.js";
 
 export interface StandaloneCore418Options {
   appBundlePath?: string | undefined;
@@ -25,6 +26,7 @@ export interface StandaloneCore418Options {
   keepStorage?: boolean | undefined;
   bareBinRelPath?: string | undefined;
   workerRelPath?: string | undefined;
+  expectedWorkerSha256?: string | undefined;
   devMirrors?: boolean | undefined;
   devUserRegistry?: boolean | undefined;
   swarming?: boolean | undefined;
@@ -64,6 +66,9 @@ export async function withStandaloneCore418<T>(
   await assertStorageRootNotSymlink418(plan.appBundlePath, "standalone Keet 4.18 app root");
 
   await assertRunnablePlan418(plan);
+  if (options.expectedWorkerSha256 !== undefined) {
+    await assertKeetWorkerSha256(plan.coreWorkerPath, options.expectedWorkerSha256);
+  }
   const compatibility = await assertCurrentKeetBundleCompatible(plan.appBundlePath, path.relative(plan.appBundlePath, plan.coreWorkerPath));
   let appVersion: string | undefined;
   if (compatibility.profile === "4.26") {

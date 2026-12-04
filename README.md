@@ -22,7 +22,7 @@ npm --prefix source/keet-connector test
 npm --prefix source/bridge-framework run demo
 ```
 
-For a real connection, use your own Keet identity and an existing room in a dedicated store. Supply paths and room selection at runtime. The socket parent directory must be owned by the user and mode 700.
+For a real connection, use your own Keet identity and an existing room in a dedicated store. Supply paths and room selection at runtime. The socket parent directory must be owned by the user and mode 700. Startup verifies the worker's SHA-256 against the reviewed platform pin before spawning it. Linux x64 uses `compat/linux-x64.json` and Apple Silicon uses `compat/darwin-arm64.json`. Use a versioned runtime directory so a desktop app update can be qualified separately.
 
 ```sh
 npm --prefix source/keet-connector run serve -- \
@@ -36,7 +36,7 @@ See the framework package for bot and provider configuration.
 
 - **Bridge CI** checks the indexed source, both test suites and typechecks, and the generic socket demo.
 - **Upstream compatibility** runs daily at 06:17 UTC and supports manual dispatch. Its disposable Linux runner downloads the official x64 AppImage, hashes the archive and worker, checks the RPC contract, and exercises boot, swarm, room operations, and a normalized socket round trip. It emits an allowlisted JSON summary. New compatible bytes produce a pin PR. RPC contract mismatches produce one issue per digest. A maintainer can request a repair agent from a manual run. A download, layout, worker start, or networking failure is reported as blocked for review.
-- **Publish reviewed wrapper** runs manually on `main`. It repeats verification and publishes a source archive from the verified commit after the official artifact matches the qualified pin. Private deployments can poll GitHub Releases.
+- **Publish reviewed wrapper** runs manually on `main`. It repeats verification and publishes the source archive and `SHA256SUMS` from the verified commit after the official artifact matches the qualified pin. GitHub attests both assets before the draft release is published.
 
 ### Repository setup
 
@@ -47,3 +47,14 @@ Run **Upstream compatibility** on `main` with **Verify the pin App credentials w
 For optional automated repairs, install the Cursor/Grok Build GitHub integration on this repository and set a repo-specific `CURSOR_API_KEY`. Select **Launch a repair agent** when manually running Upstream compatibility on `main`. The agent receives the public repository, immutable candidate digests, and the compatibility issue link. Review the draft PR before merge and dispatch publishing separately.
 
 The official download URL serves the publisher's current bytes. A digest identifies exactly what passed the test. Replaying a previous candidate requires retained or publisher-hosted matching bytes. Keep release credentials and runtime data outside the public repository.
+
+
+### Verify a release before staging it
+
+Download `keet-bridge-source.tar.gz` and `SHA256SUMS` from the same release. Resolve its tag to the full reviewed commit SHA and use a trusted copy of the verifier. The GitHub CLI must support the attestation `--source-ref` and `--source-digest` flags.
+
+```sh
+bash scripts/verify-wrapper-release.sh OWNER/REPOSITORY /path/to/downloaded-assets FULL_COMMIT_SHA
+```
+
+The verifier checks the archive against the checksum manifest and checks the archive's GitHub attestation against the repository, release workflow, `main` ref, and exact commit. Stage the verified archive in a new directory and retain the previous release. Activation requires a separate deployment decision.

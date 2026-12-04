@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -9,6 +8,7 @@ import { classifyRelease, releaseMetadata, result } from "../../../compat/report
 import { assertCurrentKeetBundleCompatible, KeetRpcContractError } from "../src/keet/keet-current-compat.ts";
 import { runCurrentKeetSemanticSmoke } from "../src/keet/keet418-smoke.ts";
 import { withStandaloneCore418 } from "../src/keet/keet418-standalone-core.ts";
+import { sha256Worker } from "../src/keet/worker-integrity.ts";
 
 const [appRoot, archiveSha256, pinPath] = process.argv.slice(2);
 const timeoutMs = 20_000;
@@ -17,11 +17,10 @@ let candidate;
 let report;
 try {
   const manifest = JSON.parse(await readFile(path.join(appRoot, "package.json"), "utf8"));
-  const worker = await readFile(path.join(appRoot, "core-worker.bundle"));
   candidate = releaseMetadata({
     appVersion: manifest.version,
     archiveSha256,
-    workerSha256: createHash("sha256").update(worker).digest("hex"),
+    workerSha256: await sha256Worker(path.join(appRoot, "core-worker.bundle")),
   });
   const pin = JSON.parse(await readFile(pinPath, "utf8"));
   phase = "rpc-contract";
@@ -34,7 +33,7 @@ try {
     const report = await runCurrentKeetSemanticSmoke({ api, timeoutMs });
     await checkSocket(api, report.roomId);
     return report;
-  }, { appBundlePath: appRoot, timeoutMs });
+  }, { appBundlePath: appRoot, timeoutMs, expectedWorkerSha256: candidate.workerSha256 });
   report = classifyRelease(candidate, pin, {
     coreVersion: smoke.version,
     abi: smoke.abiCeiling,

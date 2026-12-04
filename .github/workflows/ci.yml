@@ -22,3 +22,5 @@ jobs:
         working-directory: source/bridge-framework
       - run: npm ci && npm run typecheck && npm test
         working-directory: source/keet-connector
+      - name: Check release packaging and integrity enforcement
+        run: bash scripts/test-wrapper-release.sh

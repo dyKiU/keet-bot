@@ -4,6 +4,7 @@ import path from "node:path";
 import { serveMessageConnector } from "keet-bridge/messaging/socket-connector";
 import { createKeetMessageConnector } from "../src/connector/keet-message-connector.ts";
 import { withStandaloneCore418 } from "../src/keet/keet418-standalone-core.ts";
+import { readQualifiedWorkerSha256 } from "../src/keet/worker-integrity.ts";
 
 const { values } = parseArgs({
   options: { "app-root": { type: "string" }, store: { type: "string" }, socket: { type: "string" }, room: { type: "string" } },
@@ -17,6 +18,7 @@ if (![appBundlePath, storageDir, socket].every(value => value && path.isAbsolute
 const shutdown = new AbortController();
 for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, () => shutdown.abort());
 try {
+  const expectedWorkerSha256 = await readQualifiedWorkerSha256();
   await mkdir(storageDir, { mode: 0o700 }).catch(error => {
     if (error.code !== "EEXIST") throw error;
   });
@@ -34,7 +36,7 @@ try {
     } finally {
       await service.close();
     }
-  }, { appBundlePath, storageDir });
+  }, { appBundlePath, storageDir, expectedWorkerSha256 });
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Keet connector failed");
   process.exitCode = 1;

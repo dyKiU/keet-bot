@@ -33,16 +33,39 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      attestations: write
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Build the release archive and checksums
+        run: bash scripts/build-wrapper-release.sh "$RUNNER_TEMP/wrapper-release" "$GITHUB_SHA"
+      - name: Attest the archive and checksum manifest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/wrapper-release/keet-bridge-source.tar.gz
+            ${{ runner.temp }}/wrapper-release/SHA256SUMS
       - name: Publish the reviewed source at the verified commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           tag="wrapper-${GITHUB_SHA:0:12}"
-          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
-          git archive --format=tar.gz --prefix=keet-bridge/ "$GITHUB_SHA" > "$RUNNER_TEMP/keet-bridge-source.tar.gz"
-          gh release create "$tag" "$RUNNER_TEMP/keet-bridge-source.tar.gz" \
-            --target "$GITHUB_SHA" --title "Keet bridge wrapper $tag" --generate-notes
+          output="$RUNNER_TEMP/wrapper-release"
+          if release=$(gh release view "$tag" --json isDraft,targetCommitish); then
+            jq -e --arg commit "$GITHUB_SHA" '.targetCommitish == $commit' <<< "$release" >/dev/null
+            if jq -e '.isDraft == false' <<< "$release" >/dev/null; then
+              published=$(mktemp -d)
+              gh release download "$tag" --dir "$published" --pattern keet-bridge-source.tar.gz --pattern SHA256SUMS
+              cmp "$output/keet-bridge-source.tar.gz" "$published/keet-bridge-source.tar.gz"
+              cmp "$output/SHA256SUMS" "$published/SHA256SUMS"
+              exit 0
+            fi
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" \
+              --title "Keet bridge wrapper $tag" --generate-notes
+          fi
+          gh release upload "$tag" "$output/keet-bridge-source.tar.gz" "$output/SHA256SUMS" --clobber
+          gh release edit "$tag" --draft=false
