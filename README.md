@@ -34,7 +34,8 @@ See the framework package for bot and provider configuration.
 
 ## GitHub maintenance
 
-- **Bridge CI** checks the indexed source, both test suites and typechecks, and the generic socket demo.
+- **Bridge CI** checks the indexed source, runs `npm audit --audit-level=high`, both test suites and typechecks, and the generic socket demo.
+- **Dependency audit** runs weekly on Mondays at 07:17 UTC (and supports manual dispatch) to audit both npm lockfiles and open or update a single tracking issue if any high or critical vulnerabilities are found. **Dependabot** (`.github/dependabot.yml`) opens weekly update PRs for both npm packages and GitHub Actions for maintainer review.
 - **Upstream compatibility** runs daily at 06:17 UTC and supports manual dispatch. Its disposable Linux runner downloads the official x64 AppImage, hashes the archive and worker, checks the RPC contract, and exercises boot, swarm, room operations, and a normalized socket round trip. It emits an allowlisted JSON summary. New compatible bytes produce a pin PR. RPC contract mismatches produce one issue per digest. A maintainer can request a repair agent from a manual run. A download, layout, worker start, or networking failure is reported as blocked for review.
 - **Publish reviewed wrapper** runs manually on `main`. It repeats verification and publishes the source archive and `SHA256SUMS` from the verified commit after the official artifact matches the qualified pin. GitHub attests both assets before the draft release is published.
 
