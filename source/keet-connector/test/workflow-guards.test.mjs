@@ -32,7 +32,7 @@ test("pin PRs require the tested worker while discovery accepts a new build", ()
   const pin = JSON.parse(readFileSync(new URL("compat/linux-x64.json", root)));
   const other = { ...pin, workerSha256: (pin.workerSha256 === "a".repeat(64) ? "b" : "a").repeat(64) };
   const check = (candidate, event = "pull_request") => runStep("upstream", "id: candidate",
-    'bash() { echo "$REPORT"; }', {
+    'node() { echo "$REPORT"; }', {
       GITHUB_EVENT_NAME: event, GITHUB_HEAD_REF: "keet/pin-" + pin.archiveSha256,
       REPORT: JSON.stringify(classifyRelease(candidate, pin, pin)),
     });

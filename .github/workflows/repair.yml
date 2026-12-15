@@ -1,0 +1,43 @@
+name: Confirmed compatibility repair
+on:
+  workflow_call:
+    inputs:
+      launch:
+        type: boolean
+        required: true
+      linux:
+        type: string
+      mac:
+        type: string
+      windows:
+        type: string
+    secrets:
+      cursor:
+        required: true
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+jobs:
+  coordinate:
+    concurrency:
+      group: keet-repair
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Track confirmed failures and enforce launch limits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURSOR_API_KEY: ${{ inputs.launch && vars.KEET_AUTO_REPAIR_ENABLED == 'true' && secrets.cursor || '' }}
+          ENABLED: ${{ inputs.launch && vars.KEET_AUTO_REPAIR_ENABLED == 'true' }}
+          DAILY: ${{ vars.KEET_AUTO_REPAIR_MAX_DAILY }}
+          MONTHLY: ${{ vars.KEET_AUTO_REPAIR_MAX_MONTHLY }}
+          CONFIRMATIONS: ${{ vars.KEET_AUTO_REPAIR_CONFIRM_FAILURES }}
+          LINUX: ${{ inputs.linux }}
+          MAC: ${{ inputs.mac }}
+          WINDOWS: ${{ inputs.windows }}
+        run: node scripts/repair.mjs

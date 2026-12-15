@@ -5,17 +5,23 @@ on:
       - compat/darwin-arm64.json
       - compat/win32-x64.json
       - .github/workflows/native.yml
+      - scripts/discover.mjs
       - scripts/qualify-native.mjs
       - source/keet-connector/**
       - source/bridge-framework/**
   workflow_dispatch:
+    inputs:
+      launch_repair_agent:
+        description: 'Request bounded repair for a confirmed incompatibility'
+        type: boolean
+        default: false
   schedule:
     - cron: '47 6 * * *'
 permissions:
   contents: read
 concurrency:
   group: native-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   targets:
     runs-on: ubuntu-latest
@@ -47,8 +53,10 @@ jobs:
       matrix:
         target: ${{ fromJSON(needs.targets.outputs.list) }}
     runs-on: ${{ matrix.target == 'darwin-arm64' && 'macos-15' || 'windows-2025' }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     outputs:
+      repair-darwin-arm64: ${{ steps.candidate.outputs.repair-darwin-arm64 }}
+      repair-win32-x64: ${{ steps.candidate.outputs.repair-win32-x64 }}
       darwin-arm64: ${{ steps.candidate.outputs.darwin-arm64 }}
       win32-x64: ${{ steps.candidate.outputs.win32-x64 }}
     steps:
@@ -76,7 +84,7 @@ jobs:
           $tests = Get-ChildItem test/*.test.mjs -Exclude workflow-guards.*,worker-integrity.*
           node --test --import tsx $tests.FullName
       - id: candidate
-        run: node scripts/qualify-native.mjs ${{ matrix.target }}
+        run: node scripts/discover.mjs ${{ matrix.target }}
 
   propose:
     needs: qualify
@@ -117,3 +125,21 @@ jobs:
             git switch --detach "$GITHUB_SHA"
             TARGET="$target" REPORT="$report" bash scripts/propose-update.sh
           done
+  repair:
+    needs: qualify
+    if: >-
+      always() && !cancelled() && github.repository == 'dyKiU/keet-bot' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.actor_id == '127620445')) &&
+      (needs.qualify.outputs.repair-darwin-arm64 != '' || needs.qualify.outputs.repair-win32-x64 != '')
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    uses: ./.github/workflows/repair.yml
+    with:
+      launch: ${{ github.event_name == 'schedule' || inputs.launch_repair_agent }}
+      mac: ${{ needs.qualify.outputs.repair-darwin-arm64 }}
+      windows: ${{ needs.qualify.outputs.repair-win32-x64 }}
+    secrets:
+      cursor: ${{ secrets.CURSOR_API_KEY }}
