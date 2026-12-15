@@ -13,9 +13,9 @@ if (target !== process.platform + "-" + process.arch || !["darwin-arm64", "win32
 const win = process.platform === "win32";
 const dir = await mkdtemp(path.join(await realpath(tmpdir()), "keet-"));
 const mount = path.join(dir, "app");
-const name = win ? "Keet.msi" : "Keet.dmg";
+const name = win ? "Keet.msix" : "Keet.dmg";
 const archive = path.join(dir, name);
-const run = (cmd, args) => execFileSync(cmd, args, { timeout: 240000, stdio: "ignore" });
+const run = (cmd, args) => execFileSync(cmd, args, { timeout: 240000, stdio: ["ignore", "ignore", "inherit"] });
 let mounted = false;
 try {
   console.log("Downloading " + name);
@@ -27,7 +27,7 @@ try {
   await mkdir(mount);
   console.log("Extracting " + digest);
   if (win) {
-    run("msiexec.exe", ["/a", archive, "/qn", "TARGETDIR=" + mount]);
+    run("tar.exe", ["-xf", archive, "-C", mount]);
   } else {
     run("hdiutil", ["attach", "-readonly", "-nobrowse", "-mountpoint", mount, archive]);
     mounted = true;
