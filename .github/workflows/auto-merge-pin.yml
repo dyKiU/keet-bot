@@ -1,0 +1,125 @@
+name: Auto-merge pin PR
+on:
+  workflow_run:
+    workflows:
+      - Bridge CI
+      - Upstream compatibility
+    types:
+      - completed
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Pin pull request number to evaluate and merge'
+        type: string
+        required: false
+      check_merge_app:
+        description: 'Verify the pin merge App credentials without approving or merging'
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: keet-pin-auto-merge-${{ github.event.workflow_run.head_branch || inputs.pr_number || 'check' }}
+  cancel-in-progress: false
+jobs:
+  auto-merge:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'keet/pin-'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    steps:
+      - name: Check auto-merge configuration
+        id: config
+        env:
+          KEET_PIN_APP_LOGIN: ${{ vars.KEET_PIN_APP_LOGIN }}
+          KEET_PIN_APP_CLIENT_ID: ${{ vars.KEET_PIN_APP_CLIENT_ID }}
+          KEET_PIN_MERGE_APP_CLIENT_ID: ${{ vars.KEET_PIN_MERGE_APP_CLIENT_ID }}
+          HAS_MERGE_APP_KEY: ${{ secrets.KEET_PIN_MERGE_APP_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${KEET_PIN_APP_LOGIN:-}" || -z "${KEET_PIN_MERGE_APP_CLIENT_ID:-}" || "${HAS_MERGE_APP_KEY:-false}" != "true" ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Pin auto-merge is not configured (set KEET_PIN_APP_LOGIN, KEET_PIN_MERGE_APP_CLIENT_ID, and KEET_PIN_MERGE_APP_PRIVATE_KEY); skipping."
+            exit 0
+          fi
+          if [[ -n "${KEET_PIN_APP_CLIENT_ID:-}" && "$KEET_PIN_APP_CLIENT_ID" == "$KEET_PIN_MERGE_APP_CLIENT_ID" ]]; then
+            echo "::error::KEET_PIN_MERGE_APP_CLIENT_ID must be a distinct GitHub App from KEET_PIN_APP_CLIENT_ID."
+            exit 1
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: steps.config.outputs.configured == 'true' && (github.event_name != 'workflow_dispatch' || !inputs.check_merge_app)
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        if: steps.config.outputs.configured == 'true' && (github.event_name != 'workflow_dispatch' || !inputs.check_merge_app)
+        with:
+          node-version: 22
+      - name: Verify pin PR guardrails
+        id: verify
+        if: steps.config.outputs.configured == 'true' && (github.event_name != 'workflow_dispatch' || !inputs.check_merge_app)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEET_PIN_APP_LOGIN: ${{ vars.KEET_PIN_APP_LOGIN }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          set -euo pipefail
+          verdict=$(node scripts/verify-pin-pr.mjs)
+          eligible=$(jq -r '.eligible' <<< "$verdict")
+          reason=$(jq -r '.reason' <<< "$verdict")
+          pr_number=$(jq -r '.prNumber // empty' <<< "$verdict")
+          head_sha=$(jq -r '.headSha // empty' <<< "$verdict")
+          {
+            echo "eligible=$eligible"
+            echo "pr_number=$pr_number"
+            echo "head_sha=$head_sha"
+          } >> "$GITHUB_OUTPUT"
+          printf '## Pin auto-merge verification\n\n```json\n%s\n```\n' "$verdict" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$eligible" != "true" ]]; then
+            echo "::notice::Skipping pin auto-merge: $reason"
+          fi
+      - name: Create a repository-scoped pin merge App token
+        id: merge-app
+        if: >-
+          steps.config.outputs.configured == 'true' &&
+          ((github.event_name == 'workflow_dispatch' && inputs.check_merge_app) ||
+          steps.verify.outputs.eligible == 'true')
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.KEET_PIN_MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.KEET_PIN_MERGE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.repository }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Check the merge App token's repository access
+        if: steps.merge-app.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.merge-app.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh api installation/repositories | jq -e --arg repo "$GITHUB_REPOSITORY" '
+            ([.repositories[].full_name] == [$repo]) and .total_count == 1'
+      - name: Approve and squash-merge the verified pin PR
+        if: steps.verify.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ steps.merge-app.outputs.token }}
+          PR_NUMBER: ${{ steps.verify.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.verify.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews" \
+            -f event=APPROVE \
+            -f commit_id="$HEAD_SHA" \
+            -f body="Auto-approved: all pin-update guardrails and required checks passed on $HEAD_SHA."
+          gh pr merge "$PR_NUMBER" --squash --match-head-commit "$HEAD_SHA" --delete-branch
