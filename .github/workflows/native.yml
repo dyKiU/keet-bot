@@ -6,7 +6,8 @@ on:
       - compat/win32-x64.json
       - .github/workflows/native.yml
       - scripts/qualify-native.mjs
-      - source/keet-connector/scripts/qualify.mjs
+      - source/keet-connector/**
+      - source/bridge-framework/**
   workflow_dispatch:
   schedule:
     - cron: '47 6 * * *'
@@ -48,6 +49,23 @@ jobs:
           node-version: 22
       - if: steps.select.outputs.run == 'true'
         run: npm ci --prefix source/bridge-framework && npm ci --prefix source/keet-connector
+      - name: Typecheck both packages
+        if: steps.select.outputs.run == 'true'
+        run: npm run typecheck --prefix source/bridge-framework && npm run typecheck --prefix source/keet-connector
+      - name: Run macOS bridge and connector suites
+        if: steps.select.outputs.run == 'true' && runner.os == 'macOS'
+        run: npm test --prefix source/bridge-framework && npm test --prefix source/keet-connector
+      - name: Run Windows bridge and connector suites
+        if: steps.select.outputs.run == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cd source/bridge-framework
+          $tests = Get-ChildItem test/*.test.ts -Exclude session-store.*,socket-connector.*,package-install.*,control-delivery-store.*,message-cursor-store.*
+          node --test --import tsx $tests.FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cd ../keet-connector
+          $tests = Get-ChildItem test/*.test.mjs -Exclude workflow-guards.*,worker-integrity.*
+          node --test --import tsx $tests.FullName
       - id: candidate
         if: steps.select.outputs.run == 'true'
         run: node scripts/qualify-native.mjs ${{ matrix.target }}
