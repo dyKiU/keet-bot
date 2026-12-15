@@ -31,7 +31,8 @@ jobs:
 
           for pkg in source/bridge-framework source/keet-connector; do
             name=$(basename -- "$pkg")
-            (cd "$pkg" && npm audit --json > "$tmp/$name.json" || true)
+            # Process findings below. Operational failures must still stop the job.
+            (cd "$pkg" && npm audit --json --audit-level=none > "$tmp/$name.json")
           done
 
           summary=$(node --input-type=module - "$tmp/bridge-framework.json" "$tmp/keet-connector.json" <<'NODE'
@@ -45,15 +46,21 @@ jobs:
           let highOrCritical = 0;
           const lines = ["## Dependency audit summary", ""];
           for (const [pkg, report] of entries) {
-            const counts = report?.metadata?.vulnerabilities ?? {};
-            const total = counts.total ?? 0;
-            const high = counts.high ?? 0;
-            const critical = counts.critical ?? 0;
+            const counts = report?.metadata?.vulnerabilities;
+            const levels = ["info", "low", "moderate", "high", "critical"];
+            if (report?.error || report?.auditReportVersion !== 2 ||
+                !report.vulnerabilities || typeof report.vulnerabilities !== "object" ||
+                Array.isArray(report.vulnerabilities) ||
+                ![...levels, "total"].every(key => Number.isSafeInteger(counts?.[key]) && counts[key] >= 0) ||
+                levels.reduce((sum, key) => sum + counts[key], 0) !== counts.total) {
+              throw new Error(`Invalid npm audit response for ${pkg}`);
+            }
+            const { total, high, critical } = counts;
             highOrCritical += high + critical;
             lines.push(
-              `- \`${pkg}\`: total=${total} (critical=${critical}, high=${high}, moderate=${counts.moderate ?? 0}, low=${counts.low ?? 0})`,
+              `- \`${pkg}\`: total=${total} (critical=${critical}, high=${high}, moderate=${counts.moderate}, low=${counts.low})`,
             );
-            const vulns = Object.values(report?.vulnerabilities ?? {}).filter(
+            const vulns = Object.values(report.vulnerabilities).filter(
               v => v.severity === "high" || v.severity === "critical",
             );
             for (const v of vulns) {
@@ -88,8 +95,8 @@ jobs:
           title="Dependency vulnerability alert"
           run_url="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           body=$(printf '%s\n\nRun: %s\n\nReview and remediate with `npm audit` / Dependabot PRs.\n' "$MARKDOWN" "$run_url")
-          existing=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
-            --jq --arg title "$title" '[.[] | select(.title == $title)] | first | .number // empty')
+          existing=$(gh issue list --state open --search "in:title \"$title\"" --json number,title |
+            jq -r --arg title "$title" '[.[] | select(.title == $title)] | first | .number // empty')
           if [[ -n "$existing" ]]; then
             gh issue comment "$existing" --body "$body"
           else

@@ -49,7 +49,15 @@ jobs:
           status=$(jq -er '.status' <<< "$report")
           printf 'report=%s\nstatus=%s\n' "$report" "$status" >> "$GITHUB_OUTPUT"
           printf '## Keet Linux x64 compatibility\n\n\x60\x60\x60json\n%s\n\x60\x60\x60\n' "$report" >> "$GITHUB_STEP_SUMMARY"
-          [[ "$status" == qualified || "$status" == unchanged ]]
+          # A new upstream release is useful for discovery but cannot validate a different pin.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_HEAD_REF" == keet/pin-* ]]; then
+            [[ "$status" == unchanged ]] || {
+              echo "::error::The tested Linux build does not match the proposed pin (status: $status)."
+              exit 1
+            }
+          else
+            [[ "$status" == qualified || "$status" == unchanged ]]
+          fi
   pin-refresh:
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
