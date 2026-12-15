@@ -30,8 +30,9 @@ jobs:
   qualify:
     if: github.event_name != 'workflow_dispatch' || !inputs.check_pin_app
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     outputs:
+      repair-linux-x64: ${{ steps.candidate.outputs.repair-linux-x64 }}
       report: ${{ steps.candidate.outputs.report }}
       status: ${{ steps.candidate.outputs.status }}
     steps:
@@ -47,7 +48,7 @@ jobs:
       - id: candidate
         shell: bash
         run: |
-          report=$(bash scripts/qualify-linux.sh)
+          report=$(node scripts/discover.mjs linux-x64)
           status=$(jq -er '.status' <<< "$report")
           printf 'report=%s\nstatus=%s\n' "$report" "$status" >> "$GITHUB_OUTPUT"
           printf '## Keet Linux x64 compatibility\n\n\x60\x60\x60json\n%s\n\x60\x60\x60\n' "$report" >> "$GITHUB_STEP_SUMMARY"
@@ -102,26 +103,19 @@ jobs:
           REPORT: ${{ needs.qualify.outputs.report }}
         run: bash scripts/propose-update.sh
   repair:
-    if: >-
-      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-      needs.qualify.outputs.status == 'incompatible'
     needs: qualify
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    if: >-
+      always() && !cancelled() && github.repository == 'dyKiU/keet-bot' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.actor_id == '127620445')) &&
+      needs.qualify.outputs.repair-linux-x64 != ''
     permissions:
       contents: read
       issues: write
       pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: 22
-      - name: Open a compatibility issue and optionally launch a repair agent
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CURSOR_API_KEY: ${{ github.event_name == 'workflow_dispatch' && inputs.launch_repair_agent && secrets.CURSOR_API_KEY || '' }}
-          REPORT: ${{ needs.qualify.outputs.report }}
-        run: bash scripts/propose-update.sh
+    uses: ./.github/workflows/repair.yml
+    with:
+      launch: ${{ github.event_name == 'schedule' || inputs.launch_repair_agent }}
+      linux: ${{ needs.qualify.outputs.repair-linux-x64 }}
+    secrets:
+      cursor: ${{ secrets.CURSOR_API_KEY }}
