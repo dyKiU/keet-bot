@@ -22,10 +22,7 @@ try {
     archiveSha256,
     workerSha256: await sha256Worker(path.join(appRoot, "core-worker.bundle")),
   });
-  const pin = JSON.parse(await readFile(pinPath, "utf8").catch(error => {
-    if (error.code === "ENOENT" && process.platform === "win32" && path.basename(pinPath) === "win32-x64.json") return "{}";
-    throw error;
-  }));
+  const pin = JSON.parse(await readFile(pinPath, "utf8"));
   phase = "rpc-contract";
   const rpc = await assertCurrentKeetBundleCompatible(appRoot);
   phase = "runtime";

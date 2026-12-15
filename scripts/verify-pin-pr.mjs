@@ -4,7 +4,11 @@ import { scan } from "./publication-check.mjs";
 
 export const PIN_BRANCH_RE = /^keet\/pin-([a-f0-9]{64})$/;
 export const BOT_LOGIN_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\[bot\]$/i;
-const LINUX_PIN = "compat/linux-x64.json";
+const platformChecks = new Map([
+  ["compat/linux-x64.json", "qualify"],
+  ["compat/darwin-arm64.json", "qualify-darwin-arm64"],
+  ["compat/win32-x64.json", "qualify-win32-x64"],
+]);
 const PIN_KEYS = [
   "appVersion",
   "archiveSha256",
@@ -61,7 +65,7 @@ function parsePinDocument(path, rawText) {
 }
 
 export function validatePinFileDiff(path, baseRaw, headRaw) {
-  if (path !== LINUX_PIN) {
+  if (!platformChecks.has(path)) {
     return { ok: false, reason: `disallowed file: ${path}` };
   }
   let basePin;
@@ -205,21 +209,22 @@ export function evaluatePinPullRequest({
     return reject("merge commits are not allowed in pin PRs");
   }
 
-  if (!Array.isArray(files) || files.length !== 1 || files[0]?.filename !== LINUX_PIN) {
-    return reject(`only a single change to ${LINUX_PIN} can be auto-merged`);
+  const pin = files?.[0]?.filename;
+  if (!Array.isArray(files) || files.length !== 1 || !platformChecks.has(pin)) {
+    return reject("only one supported platform pin can be auto-merged");
   }
   if (files[0].status !== "modified" || files[0].previous_filename) {
-    return reject(`${LINUX_PIN} must be modified in place`);
+    return reject(`${pin} must be modified in place`);
   }
-  const pair = fileContents?.[LINUX_PIN];
-  if (!pair) return reject(`missing base/head contents for ${LINUX_PIN}`);
-  const diff = validatePinFileDiff(LINUX_PIN, pair.base, pair.head);
+  const pair = fileContents?.[pin];
+  if (!pair) return reject(`missing base/head contents for ${pin}`);
+  const diff = validatePinFileDiff(pin, pair.base, pair.head);
   if (!diff.ok) return reject(diff.reason);
   if (diff.headPin.archiveSha256 !== branchDigest) {
     return reject("branch digest does not match updated archiveSha256");
   }
 
-  const checksResult = validateCheckRuns(checkRuns);
+  const checksResult = validateCheckRuns(checkRuns, ["tests", platformChecks.get(pin)]);
   if (!checksResult.ok) {
     return reject(checksResult.reason);
   }
@@ -230,7 +235,7 @@ export function evaluatePinPullRequest({
     prNumber: pr.number,
     headSha,
     branch,
-    changedFiles: [LINUX_PIN],
+    changedFiles: [pin],
   };
 }
 
@@ -337,7 +342,7 @@ async function main() {
 
   const fileContents = {};
   for (const file of files) {
-    if (file.filename === LINUX_PIN && file.status === "modified") {
+    if (platformChecks.has(file.filename) && file.status === "modified") {
       const [base, head] = await Promise.all([
         fetchBlobText(repository, file.filename, pr.base.sha, token),
         fetchBlobText(repository, file.filename, pr.head.sha, token),

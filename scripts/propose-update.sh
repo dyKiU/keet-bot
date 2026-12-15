@@ -11,13 +11,20 @@ status=$(jq -r .status <<< "$report")
 version=$(jq -er .candidate.appVersion <<< "$report")
 digest=$(jq -er .candidate.archiveSha256 <<< "$report")
 worker=$(jq -er .candidate.workerSha256 <<< "$report")
-title="Keet ${version} Linux x64 (${digest:0:12})"
+target=${TARGET:-linux-x64}
+case "$target" in
+  linux-x64) platform="Linux x64" ;;
+  darwin-arm64) platform="Apple Silicon" ;;
+  win32-x64) platform="Windows x64" ;;
+  *) exit 1 ;;
+esac
+title="Keet ${version} $platform (${digest:0:12})"
 run_url="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
 if [[ "$status" == qualified ]]; then
   branch="keet/pin-$digest"
   ref="refs/heads/$branch"
-  pin=compat/linux-x64.json
+  pin="compat/$target.json"
   pr_state=$(gh pr list --state all --head "$branch" --base main --limit 1 --json state --jq '.[0].state // empty')
   if [[ "$pr_state" == CLOSED || "$pr_state" == MERGED ]]; then
     exit 0
@@ -73,7 +80,7 @@ import uuid
 print("bc-" + str(uuid.uuid5(uuid.NAMESPACE_URL, "https://github.com/" + "/".join(sys.argv[1:]))))
 PY
 )
-prompt="Repair the Keet Linux x64 compatibility regression for version $version. Archive SHA-256 $digest; worker SHA-256 $worker. Reproduce using scripts/qualify-linux.sh. Stop if those bytes are unavailable. Add a failing synthetic regression, implement the minimal connector fix, then rerun tests and qualification. Change only the connector source and tests and compat/linux-x64.json if the live canary passes. Open a draft PR, link $issue, and include the verification results. Use synthetic data. Keep the existing checks strong."
+prompt="Repair the Keet Linux x64 compatibility regression for version $version. Archive SHA-256 $digest; worker SHA-256 $worker. Reproduce using scripts/qualify-linux.sh. Stop if those bytes are unavailable. Add a failing synthetic regression, implement the minimal connector fix, then rerun tests and qualification. Change only the connector source and tests. Leave pins for the separate qualification workflow. Open a ready-for-review PR after validation, link $issue, and include the verification results. Use synthetic data. Keep the existing checks strong."
 payload=$(jq -n --arg repository "https://github.com/$GITHUB_REPOSITORY" --arg prompt "$prompt" \
   --arg agent_id "$agent_id" '{agentId:$agent_id, prompt:{text:$prompt}, repos:[{url:$repository,startingRef:"main"}], autoCreatePR:true, workOnCurrentBranch:false}')
 reply=$(mktemp)

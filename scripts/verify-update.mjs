@@ -1,3 +1,4 @@
+import { bridgeChange, verifyCursor } from "./bridge-policy.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { validateCheckRuns } from "./verify-pin-pr.mjs";
@@ -50,15 +51,21 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     pr = get(path);
   }
   const files = get(path + "/files?per_page=100");
-  const kind = classify(repo, pr, get(path + "/commits"), files, EXPECTED_HEAD_SHA);
+  const bridge = process.env.POLICY === "bridge";
+  const commits = get(path + "/commits?per_page=100");
+  const kind = (bridge ? bridgeChange : classify)(repo, pr, commits, files, EXPECTED_HEAD_SHA);
   if (!kind) {
-    console.error("Skipping PR outside the verified Dependabot policy");
+    console.error("Skipping PR outside the verified merge policy");
     process.exit(0);
   }
   const sha = pr.head.sha;
   const checks = get(`commits/${sha}/check-runs?per_page=100`);
-  const needsQualification = kind === "npm" || files.some(f => f.filename === ".github/workflows/upstream.yml");
-  const result = validateCheckRuns(checks.check_runs, needsQualification ? ["tests", "qualify"] : ["tests"]);
+  const required = ["tests"];
+  if (kind !== "actions" || files.some(f => f.filename === ".github/workflows/upstream.yml")) required.push("qualify");
+  if (kind !== "actions" || files.some(f => f.filename === ".github/workflows/native.yml")) {
+    required.push("qualify-darwin-arm64", "qualify-win32-x64");
+  }
+  const result = validateCheckRuns(checks.check_runs, required);
   if (!result.ok || checks.total_count !== checks.check_runs.length) {
     console.error(result.reason || "Incomplete checks");
     process.exit(0);
@@ -67,6 +74,18 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (reviews.length >= 100 || reviews.some(r => r.state === "CHANGES_REQUESTED")) {
     console.error("Manual review needed");
     process.exit(0);
+  }
+  if (bridge) {
+    const runs = get(`actions/runs?event=pull_request&head_sha=${sha}&per_page=100`);
+    for (const file of ["ci.yml", "upstream.yml", "native.yml"]) {
+      const run = runs.workflow_runs.find(r => r.path === ".github/workflows/" + file &&
+        r.head_branch === pr.head.ref && r.head_sha === sha && r.head_repository?.full_name === repo);
+      if (run?.actor?.id !== 127620445 || run.conclusion !== "success") {
+        console.error("Missing successful owner-triggered run for " + file);
+        process.exit(0);
+      }
+    }
+    if (kind === "cursor") await verifyCursor(pr);
   }
   const approved = reviews.some(r => r.commit_id === sha && r.state === "APPROVED" &&
     r.user.login === "dykiu-keet-pin-merge[bot]");

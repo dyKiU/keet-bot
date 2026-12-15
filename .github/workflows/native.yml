@@ -13,18 +13,40 @@ on:
     - cron: '47 6 * * *'
 permissions:
   contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.plan.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: plan
+        run: |
+          set -euo pipefail
+          list='["darwin-arm64","win32-x64"]'
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_HEAD_REF" == keet/pin-* ]]; then
+            files=$(git diff --name-only HEAD^1 HEAD)
+            case "$files" in
+              compat/darwin-arm64.json) list='["darwin-arm64"]' ;;
+              compat/win32-x64.json) list='["win32-x64"]' ;;
+              *) exit 1 ;;
+            esac
+          fi
+          echo "list=$list" >> "$GITHUB_OUTPUT"
   qualify:
+    needs: targets
     name: qualify-${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: darwin-arm64
-            runner: macos-15
-          - target: win32-x64
-            runner: windows-2025
-    runs-on: ${{ matrix.runner }}
+        target: ${{ fromJSON(needs.targets.outputs.list) }}
+    runs-on: ${{ matrix.target == 'darwin-arm64' && 'macos-15' || 'windows-2025' }}
     timeout-minutes: 15
     outputs:
       darwin-arm64: ${{ steps.candidate.outputs.darwin-arm64 }}
@@ -33,30 +55,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - id: select
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_HEAD_REF" == keet/pin-* ]]; then
-            files=$(git diff --name-only HEAD^1 HEAD)
-            [[ "$files" == 'compat/${{ matrix.target }}.json' ]] || exit 0
-          fi
-          echo "run=true" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        if: steps.select.outputs.run == 'true'
         with:
           node-version: 22
-      - if: steps.select.outputs.run == 'true'
-        run: npm ci --prefix source/bridge-framework && npm ci --prefix source/keet-connector
+      - run: npm ci --prefix source/bridge-framework && npm ci --prefix source/keet-connector
       - name: Typecheck both packages
-        if: steps.select.outputs.run == 'true'
         run: npm run typecheck --prefix source/bridge-framework && npm run typecheck --prefix source/keet-connector
       - name: Run macOS bridge and connector suites
-        if: steps.select.outputs.run == 'true' && runner.os == 'macOS'
+        if: runner.os == 'macOS'
         run: npm test --prefix source/bridge-framework && npm test --prefix source/keet-connector
       - name: Run Windows bridge and connector suites
-        if: steps.select.outputs.run == 'true' && runner.os == 'Windows'
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           cd source/bridge-framework
@@ -67,5 +76,44 @@ jobs:
           $tests = Get-ChildItem test/*.test.mjs -Exclude workflow-guards.*,worker-integrity.*
           node --test --import tsx $tests.FullName
       - id: candidate
-        if: steps.select.outputs.run == 'true'
         run: node scripts/qualify-native.mjs ${{ matrix.target }}
+
+  propose:
+    needs: qualify
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      (needs.qualify.outputs.darwin-arm64 != '' || needs.qualify.outputs.win32-x64 != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Create a repository-scoped pin App token
+        id: pin-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.KEET_PIN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.KEET_PIN_APP_PRIVATE_KEY }}
+          repositories: ${{ github.repository }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          token: ${{ steps.pin-app.outputs.token }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - name: Propose each qualified platform independently
+        env:
+          GH_TOKEN: ${{ steps.pin-app.outputs.token }}
+          MAC: ${{ needs.qualify.outputs.darwin-arm64 }}
+          WINDOWS: ${{ needs.qualify.outputs.win32-x64 }}
+        run: |
+          set -euo pipefail
+          for target in darwin-arm64 win32-x64; do
+            report=$MAC
+            if [[ "$target" == win32-x64 ]]; then report=$WINDOWS; fi
+            [[ -n "$report" ]] || continue
+            git switch --detach "$GITHUB_SHA"
+            TARGET="$target" REPORT="$report" bash scripts/propose-update.sh
+          done
