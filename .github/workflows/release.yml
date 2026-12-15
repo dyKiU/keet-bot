@@ -19,9 +19,9 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/publication-check.mjs
-      - run: npm ci && npm run typecheck && npm test
+      - run: npm ci --no-audit && npm run typecheck && npm test
         working-directory: source/bridge-framework
-      - run: npm ci && npm run typecheck && npm test
+      - run: npm ci --no-audit && npm run typecheck && npm test
         working-directory: source/keet-connector
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools
       - run: |

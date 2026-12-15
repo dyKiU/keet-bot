@@ -13,7 +13,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -22,84 +21,4 @@ jobs:
         with:
           node-version: 22
       - name: Audit npm lockfiles
-        id: audit
-        shell: bash
-        run: |
-          set -euo pipefail
-          tmp=$(mktemp -d)
-          trap 'rm -rf -- "$tmp"' EXIT
-
-          for pkg in source/bridge-framework source/keet-connector; do
-            name=$(basename -- "$pkg")
-            # Process findings below. Operational failures must still stop the job.
-            (cd "$pkg" && npm audit --json --audit-level=none > "$tmp/$name.json")
-          done
-
-          summary=$(node --input-type=module - "$tmp/bridge-framework.json" "$tmp/keet-connector.json" <<'NODE'
-          import { readFileSync } from "node:fs";
-
-          const entries = [
-            ["source/bridge-framework", JSON.parse(readFileSync(process.argv[2], "utf8"))],
-            ["source/keet-connector", JSON.parse(readFileSync(process.argv[3], "utf8"))],
-          ];
-
-          let highOrCritical = 0;
-          const lines = ["## Dependency audit summary", ""];
-          for (const [pkg, report] of entries) {
-            const counts = report?.metadata?.vulnerabilities;
-            const levels = ["info", "low", "moderate", "high", "critical"];
-            if (report?.error || report?.auditReportVersion !== 2 ||
-                !report.vulnerabilities || typeof report.vulnerabilities !== "object" ||
-                Array.isArray(report.vulnerabilities) ||
-                ![...levels, "total"].every(key => Number.isSafeInteger(counts?.[key]) && counts[key] >= 0) ||
-                levels.reduce((sum, key) => sum + counts[key], 0) !== counts.total) {
-              throw new Error(`Invalid npm audit response for ${pkg}`);
-            }
-            const { total, high, critical } = counts;
-            highOrCritical += high + critical;
-            lines.push(
-              `- \`${pkg}\`: total=${total} (critical=${critical}, high=${high}, moderate=${counts.moderate}, low=${counts.low})`,
-            );
-            const vulns = Object.values(report.vulnerabilities).filter(
-              v => v.severity === "high" || v.severity === "critical",
-            );
-            for (const v of vulns) {
-              const via = (v.via ?? [])
-                .map(item => (typeof item === "string" ? item : item?.title))
-                .filter(Boolean)
-                .slice(0, 3)
-                .join("; ");
-              lines.push(`  - **${v.severity}** \`${v.name}\`: ${via || "see npm audit"}`);
-            }
-          }
-          console.log(JSON.stringify({ highOrCritical, markdown: lines.join("\n") }));
-          NODE
-          )
-
-          high_or_critical=$(jq -r '.highOrCritical' <<< "$summary")
-          markdown=$(jq -r '.markdown' <<< "$summary")
-          printf '%s\n' "$markdown" >> "$GITHUB_STEP_SUMMARY"
-          echo "high_or_critical=$high_or_critical" >> "$GITHUB_OUTPUT"
-          {
-            echo 'markdown<<EOF'
-            printf '%s\n' "$markdown"
-            echo 'EOF'
-          } >> "$GITHUB_OUTPUT"
-      - name: Report high or critical vulnerabilities
-        if: steps.audit.outputs.high_or_critical != '0'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MARKDOWN: ${{ steps.audit.outputs.markdown }}
-        run: |
-          set -euo pipefail
-          title="Dependency vulnerability alert"
-          run_url="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          body=$(printf '%s\n\nRun: %s\n\nReview and remediate with `npm audit` / Dependabot PRs.\n' "$MARKDOWN" "$run_url")
-          existing=$(gh issue list --state open --search "in:title \"$title\"" --json number,title |
-            jq -r --arg title "$title" '[.[] | select(.title == $title)] | first | .number // empty')
-          if [[ -n "$existing" ]]; then
-            gh issue comment "$existing" --body "$body"
-          else
-            gh issue create --title "$title" --body "$body"
-          fi
-          exit 1
+        run: node scripts/audit-dependencies.mjs

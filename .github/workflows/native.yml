@@ -58,7 +58,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
-      - run: npm ci --prefix source/bridge-framework && npm ci --prefix source/keet-connector
+      - run: npm ci --no-audit --prefix source/bridge-framework && npm ci --no-audit --prefix source/keet-connector
       - name: Typecheck both packages
         run: npm run typecheck --prefix source/bridge-framework && npm run typecheck --prefix source/keet-connector
       - name: Run macOS bridge and connector suites
