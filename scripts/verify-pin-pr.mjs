@@ -4,10 +4,7 @@ import { scan } from "./publication-check.mjs";
 
 export const PIN_BRANCH_RE = /^keet\/pin-([a-f0-9]{64})$/;
 export const BOT_LOGIN_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\[bot\]$/i;
-export const ALLOWED_PIN_FILES = new Set([
-  "compat/linux-x64.json",
-  "compat/darwin-arm64.json",
-]);
+const LINUX_PIN = "compat/linux-x64.json";
 const PIN_KEYS = [
   "appVersion",
   "archiveSha256",
@@ -64,7 +61,7 @@ function parsePinDocument(path, rawText) {
 }
 
 export function validatePinFileDiff(path, baseRaw, headRaw) {
-  if (!ALLOWED_PIN_FILES.has(path)) {
+  if (path !== LINUX_PIN) {
     return { ok: false, reason: `disallowed file: ${path}` };
   }
   let basePin;
@@ -208,36 +205,17 @@ export function evaluatePinPullRequest({
     return reject("merge commits are not allowed in pin PRs");
   }
 
-  if (!Array.isArray(files) || files.length === 0) {
-    return reject("PR changes no files");
+  if (!Array.isArray(files) || files.length !== 1 || files[0]?.filename !== LINUX_PIN) {
+    return reject(`only a single change to ${LINUX_PIN} can be auto-merged`);
   }
-  const changedFiles = [];
-  for (const file of files) {
-    const filename = file?.filename;
-    if (!ALLOWED_PIN_FILES.has(filename)) {
-      return reject(`disallowed file changed: ${filename}`);
-    }
-    if (file.status !== "modified" || file.previous_filename) {
-      return reject(`pin file ${filename} must be modified in place (status: ${file.status})`);
-    }
-    changedFiles.push(filename);
+  if (files[0].status !== "modified" || files[0].previous_filename) {
+    return reject(`${LINUX_PIN} must be modified in place`);
   }
-
-  const validatedPins = new Map();
-  for (const filename of changedFiles) {
-    const pair = fileContents?.[filename];
-    if (!pair) {
-      return reject(`missing base/head contents for ${filename}`);
-    }
-    const diffCheck = validatePinFileDiff(filename, pair.base, pair.head);
-    if (!diffCheck.ok) {
-      return reject(diffCheck.reason);
-    }
-    validatedPins.set(filename, diffCheck);
-  }
-
-  const digestSource = validatedPins.get("compat/linux-x64.json") ?? validatedPins.get("compat/darwin-arm64.json");
-  if (!digestSource || digestSource.headPin.archiveSha256 !== branchDigest) {
+  const pair = fileContents?.[LINUX_PIN];
+  if (!pair) return reject(`missing base/head contents for ${LINUX_PIN}`);
+  const diff = validatePinFileDiff(LINUX_PIN, pair.base, pair.head);
+  if (!diff.ok) return reject(diff.reason);
+  if (diff.headPin.archiveSha256 !== branchDigest) {
     return reject("branch digest does not match updated archiveSha256");
   }
 
@@ -252,7 +230,7 @@ export function evaluatePinPullRequest({
     prNumber: pr.number,
     headSha,
     branch,
-    changedFiles,
+    changedFiles: [LINUX_PIN],
   };
 }
 
@@ -359,7 +337,7 @@ async function main() {
 
   const fileContents = {};
   for (const file of files) {
-    if (ALLOWED_PIN_FILES.has(file.filename) && file.status === "modified") {
+    if (file.filename === LINUX_PIN && file.status === "modified") {
       const [base, head] = await Promise.all([
         fetchBlobText(repository, file.filename, pr.base.sha, token),
         fetchBlobText(repository, file.filename, pr.head.sha, token),

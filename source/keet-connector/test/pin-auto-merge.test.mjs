@@ -70,17 +70,14 @@ test("accepts a valid Linux x64 pin-update PR", () => {
   assert.deepEqual(verdict.changedFiles, ["compat/linux-x64.json"]);
 });
 
-test("accepts a valid Apple Silicon pin-update PR", () => {
-  const verdict = evaluatePinPullRequest(makeFixture({
-    files: [{ filename: "compat/darwin-arm64.json", status: "modified" }],
-    fileContents: {
-      "compat/darwin-arm64.json": {
-        base: JSON.stringify(basePinObj, null, 2) + "\n",
-        head: JSON.stringify(headPinObj, null, 2) + "\n",
-      },
-    },
-  }));
-  assert.equal(verdict.eligible, true);
+test("Apple Silicon changes require manual review, even alongside a valid Linux pin", () => {
+  const fixture = makeFixture();
+  const filename = "compat/darwin-arm64.json";
+  const apple = { filename, status: "modified" };
+  fixture.fileContents[filename] = fixture.fileContents["compat/linux-x64.json"];
+  for (const files of [[apple], [...fixture.files, apple]]) {
+    assert.equal(evaluatePinPullRequest({ ...fixture, files }).eligible, false);
+  }
 });
 
 test("rejects non-pin branches, forks, drafts, and non-main bases", () => {
