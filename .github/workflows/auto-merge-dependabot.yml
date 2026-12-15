@@ -1,0 +1,70 @@
+name: Auto-merge Dependabot
+on:
+  workflow_run:
+    workflows: [Bridge CI, Upstream compatibility]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        type: string
+        required: true
+        description: Dependabot PR to verify and squash-merge
+permissions:
+  contents: read
+  checks: read
+  pull-requests: read
+concurrency:
+  group: dependabot-merge-${{ github.event.workflow_run.head_branch || inputs.pr_number }}
+  cancel-in-progress: false
+jobs:
+  merge-dependency:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify the signed update and CI on the exact head
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: node scripts/verify-dependabot.mjs >> "$GITHUB_OUTPUT"
+      - name: Create a scoped merge token
+        if: steps.verify.outputs.sha != ''
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.KEET_PIN_MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.KEET_PIN_MERGE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.repository }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: ${{ steps.verify.outputs.kind == 'actions' && 'write' || '' }}
+      - name: Approve and squash-merge
+        if: steps.verify.outputs.sha != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          NUMBER: ${{ steps.verify.outputs.number }}
+          SHA: ${{ steps.verify.outputs.sha }}
+          APPROVED: ${{ steps.verify.outputs.approved }}
+        run: |
+          set -euo pipefail
+          gh api installation/repositories | jq -e --arg repo "$GITHUB_REPOSITORY" '
+            ([.repositories[].full_name] == [$repo]) and .total_count == 1'
+          path="repos/$GITHUB_REPOSITORY/pulls/$NUMBER"
+          gh api "$path" | jq -e --arg sha "$SHA" '
+            .state == "open" and .base.ref == "main" and .head.sha == $sha and .draft == false'
+          if [[ "$APPROVED" != true ]]; then
+            gh api "$path/reviews" -f event=APPROVE -f commit_id="$SHA" --silent
+          fi
+          gh api -X PUT "$path/merge" -f merge_method=squash -f sha="$SHA" | jq -e '.merged'

@@ -97,7 +97,7 @@ export function validatePinFileDiff(path, baseRaw, headRaw) {
   return { ok: true, basePin, headPin, changedFields };
 }
 
-export function validateCheckRuns(checkRuns) {
+export function validateCheckRuns(checkRuns, required = REQUIRED_CHECK_NAMES) {
   if (!Array.isArray(checkRuns)) {
     return { ok: false, reason: "check runs payload is not an array" };
   }
@@ -114,7 +114,7 @@ export function validateCheckRuns(checkRuns) {
     }
   }
 
-  for (const requiredName of REQUIRED_CHECK_NAMES) {
+  for (const requiredName of required) {
     const run = latestByKey.get(`github-actions:${requiredName}`);
     if (!run) {
       return { ok: false, reason: `required check '${requiredName}' from github-actions has not reported` };
