@@ -18,9 +18,9 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/publication-check.mjs
-      - run: npm ci && npm run typecheck && npm test && npm run demo
+      - run: npm ci && npm audit --audit-level=high && npm run typecheck && npm test && npm run demo
         working-directory: source/bridge-framework
-      - run: npm ci && npm run typecheck && npm test
+      - run: npm ci && npm audit --audit-level=high && npm run typecheck && npm test
         working-directory: source/keet-connector
       - name: Check release packaging and integrity enforcement
         run: bash scripts/test-wrapper-release.sh
