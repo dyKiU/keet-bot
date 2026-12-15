@@ -13,9 +13,6 @@ permissions:
   contents: read
   checks: read
   pull-requests: read
-concurrency:
-  group: dependabot-merge-${{ github.event.workflow_run.head_branch || inputs.pr_number }}
-  cancel-in-progress: false
 jobs:
   merge-dependency:
     if: >-
@@ -24,6 +21,11 @@ jobs:
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
        startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
+    # Serialize different PRs as well as duplicate check-completion events.
+    # Keep pending jobs so a batch of updates cannot evict earlier PRs.
+    concurrency:
+      group: keet-dependabot-merges
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
