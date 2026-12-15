@@ -103,11 +103,12 @@ export function detectBareRel418(appBundlePath: string): string {
   if (envRel) return envRel;
   const host = `${process.platform}-${process.arch}`;
   const candidates = process.platform === "darwin" ? [host, "darwin-universal"] : [host];
+  const executable = process.platform === "win32" ? "bare.exe" : "bare";
   for (const platform of candidates) {
-    const rel = path.join(DEFAULT_PREBUILDS_REL, platform, "bare");
+    const rel = path.join(DEFAULT_PREBUILDS_REL, platform, executable);
     if (existsSync(path.join(appBundlePath, rel))) return rel;
   }
-  return path.join(DEFAULT_PREBUILDS_REL, host, "bare");
+  return path.join(DEFAULT_PREBUILDS_REL, host, executable);
 }
 
 export function deriveWorkerArgv418(plan: Keet418StandaloneNodePlan, appVersion?: string): string[] {

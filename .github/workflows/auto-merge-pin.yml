@@ -4,6 +4,7 @@ on:
     workflows:
       - Bridge CI
       - Upstream compatibility
+      - Native compatibility
     types:
       - completed
   workflow_dispatch:
@@ -18,8 +19,8 @@ on:
         default: false
 permissions: {}
 concurrency:
-  group: keet-pin-auto-merge-${{ github.event.workflow_run.head_branch || inputs.pr_number || 'check' }}
-  cancel-in-progress: false
+  group: keet-verified-merges
+  queue: max
 jobs:
   auto-merge:
     if: >-

@@ -104,7 +104,7 @@ export async function bootStandaloneCore418(
 export function spawnCoreWorker418(plan: Keet418StandaloneNodePlan, appVersion?: string): ChildProcess {
   return spawn(plan.bareBinPath, deriveWorkerArgv418(plan, appVersion), {
     cwd: process.cwd(),
-    stdio: ["ignore", "pipe", "pipe", "pipe"],
+    stdio: ["ignore", "pipe", "pipe", process.platform === "win32" ? "overlapped" : "pipe"],
   });
 }
 

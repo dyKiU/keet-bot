@@ -17,6 +17,8 @@ on:
       - source/keet-connector/**
       - source/bridge-framework/**
       - compat/**
+      - '!compat/darwin-arm64.json'
+      - '!compat/win32-x64.json'
       - scripts/**
       - .github/workflows/upstream.yml
 permissions:

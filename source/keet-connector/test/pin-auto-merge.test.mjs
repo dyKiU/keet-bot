@@ -70,7 +70,7 @@ test("accepts a valid Linux x64 pin-update PR", () => {
   assert.deepEqual(verdict.changedFiles, ["compat/linux-x64.json"]);
 });
 
-test("Apple Silicon changes require manual review, even alongside a valid Linux pin", () => {
+test("Linux checks cannot qualify Apple Silicon or mixed pins", () => {
   const fixture = makeFixture();
   const filename = "compat/darwin-arm64.json";
   const apple = { filename, status: "modified" };
@@ -244,4 +244,18 @@ test("requires both tests and qualify from github-actions and handles re-runs", 
     ]).ok,
     false,
   );
+});
+
+test("each native pin needs its own successful qualification on the PR head", () => {
+  for (const platform of ["darwin-arm64", "win32-x64"]) {
+    const fixture = makeFixture();
+    const filename = `compat/${platform}.json`;
+    fixture.files = [{ filename, status: "modified" }];
+    fixture.fileContents[filename] = fixture.fileContents["compat/linux-x64.json"];
+    const check = fixture.checkRuns[1];
+    check.name = "qualify-" + platform;
+    assert.equal(evaluatePinPullRequest(fixture).eligible, true);
+    check.conclusion = "skipped";
+    assert.equal(evaluatePinPullRequest(fixture).eligible, false);
+  }
 });

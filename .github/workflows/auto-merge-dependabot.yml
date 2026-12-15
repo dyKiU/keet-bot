@@ -1,7 +1,7 @@
 name: Auto-merge Dependabot
 on:
   workflow_run:
-    workflows: [Bridge CI, Upstream compatibility]
+    workflows: [Bridge CI, Upstream compatibility, Native compatibility]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -24,7 +24,7 @@ jobs:
     # Serialize different PRs as well as duplicate check-completion events.
     # Keep pending jobs so a batch of updates cannot evict earlier PRs.
     concurrency:
-      group: keet-dependabot-merges
+      group: keet-verified-merges
       queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -40,7 +40,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: node scripts/verify-dependabot.mjs >> "$GITHUB_OUTPUT"
+        run: node scripts/verify-update.mjs >> "$GITHUB_OUTPUT"
       - name: Create a scoped merge token
         if: steps.verify.outputs.sha != ''
         id: app

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { open, readFile } from "node:fs/promises";
+import { lstat, open, readFile } from "node:fs/promises";
 
 const workerDigest = /^[a-f0-9]{64}$/;
 
@@ -9,7 +9,7 @@ export async function readQualifiedWorkerSha256(
   arch = process.arch,
 ): Promise<string> {
   const target = `${platform}-${arch}`;
-  if (target !== "linux-x64" && target !== "darwin-arm64") {
+  if (target !== "linux-x64" && target !== "darwin-arm64" && target !== "win32-x64") {
     throw new Error(`No qualified Keet worker pin for ${target}`);
   }
   const pinUrl = new URL(`../../../../compat/${target}.json`, import.meta.url);
@@ -21,6 +21,9 @@ export async function readQualifiedWorkerSha256(
 }
 
 export async function sha256Worker(file: string): Promise<string> {
+  if (process.platform === "win32" && (await lstat(file)).isSymbolicLink()) {
+    throw new Error("Keet worker bundle must not be a symlink");
+  }
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const prior = await handle.stat({ bigint: true });

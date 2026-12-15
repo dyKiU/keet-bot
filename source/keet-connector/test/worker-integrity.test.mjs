@@ -32,6 +32,7 @@ test("startup uses the platform's reviewed pin and refuses an unqualified platfo
   assert.match(linux, /^[a-f0-9]{64}$/);
   assert.match(mac, /^[a-f0-9]{64}$/);
   assert.notEqual(linux, mac);
+  assert.match(await readQualifiedWorkerSha256("win32", "x64"), /^[a-f0-9]{64}$/);
   await assert.rejects(readQualifiedWorkerSha256("linux", "arm64"), /No qualified Keet worker pin/);
 });
 

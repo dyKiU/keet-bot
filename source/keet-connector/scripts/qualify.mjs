@@ -31,7 +31,12 @@ try {
     await withTimeout(api.swarm.ready(), timeoutMs, "swarm.ready");
     phase = "runtime";
     const report = await runCurrentKeetSemanticSmoke({ api, timeoutMs });
-    await checkSocket(api, report.roomId);
+    if (process.platform === "win32") {
+      // The public bridge socket transport requires POSIX ownership and mode bits.
+      await checkRoundTrip(createKeetMessageConnector(api), report.roomId);
+    } else {
+      await checkSocket(api, report.roomId);
+    }
     return report;
   }, { appBundlePath: appRoot, timeoutMs, expectedWorkerSha256: candidate.workerSha256 });
   report = classifyRelease(candidate, pin, {
@@ -53,15 +58,19 @@ async function checkSocket(api, roomId) {
     const socket = path.join(dir, "bridge.sock");
     server = await serveMessageConnector(socket, createKeetMessageConnector(api), [roomId]);
     const client = socketMessageConnector(socket);
-    const text = "Keet connector socket canary";
-    if (!(await client.send(roomId, text)).ok || !(await client.history(roomId, { limit: 10 })).some(m => m.text === text)) {
-      throw new KeetRpcContractError("Normalized socket round trip did not read back the sent message");
-    }
+    await checkRoundTrip(client, roomId);
   } finally {
     try {
       await server?.close();
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  }
+}
+
+async function checkRoundTrip(client, roomId) {
+  const text = "Keet connector canary";
+  if (!(await client.send(roomId, text)).ok || !(await client.history(roomId, { limit: 10 })).some(m => m.text === text)) {
+    throw new KeetRpcContractError("Normalized connector round trip did not read back the sent message");
   }
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classify } from "../../../scripts/verify-dependabot.mjs";
+import { classify } from "../../../scripts/verify-update.mjs";
 
 const user = { login: "dependabot[bot]", type: "Bot", id: 49699333 };
 const repo = { full_name: "owner/repo" };
