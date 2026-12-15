@@ -1,0 +1,53 @@
+name: Native compatibility
+on:
+  pull_request:
+    paths:
+      - compat/darwin-arm64.json
+      - compat/win32-x64.json
+      - .github/workflows/native.yml
+      - scripts/qualify-native.mjs
+      - source/keet-connector/scripts/qualify.mjs
+  workflow_dispatch:
+  schedule:
+    - cron: '47 6 * * *'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    name: qualify-${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            runner: macos-15
+          - target: win32-x64
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    outputs:
+      darwin-arm64: ${{ steps.candidate.outputs.darwin-arm64 }}
+      win32-x64: ${{ steps.candidate.outputs.win32-x64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: select
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_HEAD_REF" == keet/pin-* ]]; then
+            files=$(git diff --name-only HEAD^1 HEAD)
+            [[ "$files" == 'compat/${{ matrix.target }}.json' ]] || exit 0
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: steps.select.outputs.run == 'true'
+        with:
+          node-version: 22
+      - if: steps.select.outputs.run == 'true'
+        run: npm ci --prefix source/bridge-framework && npm ci --prefix source/keet-connector
+      - id: candidate
+        if: steps.select.outputs.run == 'true'
+        run: node scripts/qualify-native.mjs ${{ matrix.target }}
