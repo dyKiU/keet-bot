@@ -1,0 +1,27 @@
+name: Bridge CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - run: node scripts/publication-check.mjs
+      - run: node scripts/audit-dependencies.mjs
+      - run: npm ci --no-audit && npm run typecheck && npm test && npm run demo
+        working-directory: source/bridge-framework
+      - run: npm ci --no-audit && npm run typecheck && npm test
+        working-directory: source/keet-connector
+      - name: Check release packaging and integrity enforcement
+        run: bash scripts/test-wrapper-release.sh

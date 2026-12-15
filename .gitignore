@@ -1,0 +1,9 @@
+node_modules/
+.env*
+*.log
+*.bundle
+*.AppImage
+*.tar.gz
+*.sqlite*
+*.db
+.DS_Store

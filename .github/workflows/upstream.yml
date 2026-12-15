@@ -1,0 +1,127 @@
+name: Upstream compatibility
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+    inputs:
+      check_pin_app:
+        description: 'Verify the pin App credentials without opening a pull request'
+        type: boolean
+        default: false
+      launch_repair_agent:
+        description: 'Launch a repair agent if this run finds an RPC incompatibility'
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - source/keet-connector/**
+      - source/bridge-framework/**
+      - compat/**
+      - '!compat/darwin-arm64.json'
+      - '!compat/win32-x64.json'
+      - scripts/**
+      - .github/workflows/upstream.yml
+permissions:
+  contents: read
+concurrency:
+  group: keet-upstream-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: github.event_name != 'workflow_dispatch' || !inputs.check_pin_app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      report: ${{ steps.candidate.outputs.report }}
+      status: ${{ steps.candidate.outputs.status }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools
+      - run: npm ci --no-audit && npm ci --no-audit --prefix ../bridge-framework
+        working-directory: source/keet-connector
+      - id: candidate
+        shell: bash
+        run: |
+          report=$(bash scripts/qualify-linux.sh)
+          status=$(jq -er '.status' <<< "$report")
+          printf 'report=%s\nstatus=%s\n' "$report" "$status" >> "$GITHUB_OUTPUT"
+          printf '## Keet Linux x64 compatibility\n\n\x60\x60\x60json\n%s\n\x60\x60\x60\n' "$report" >> "$GITHUB_STEP_SUMMARY"
+          # A new upstream release is useful for discovery but cannot validate a different pin.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_HEAD_REF" == keet/pin-* ]]; then
+            [[ "$status" == unchanged ]] || {
+              echo "::error::The tested Linux build does not match the proposed pin (status: $status)."
+              exit 1
+            }
+          else
+            [[ "$status" == qualified || "$status" == unchanged ]]
+          fi
+  pin-refresh:
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.check_pin_app) ||
+      (needs.qualify.result == 'success' && needs.qualify.outputs.status == 'qualified'))
+    needs: qualify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Create a repository-scoped pin App token
+        id: pin-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.KEET_PIN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.KEET_PIN_APP_PRIVATE_KEY }}
+          repositories: ${{ github.repository }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Check the token's repository access
+        if: github.event_name == 'workflow_dispatch' && inputs.check_pin_app
+        env:
+          GH_TOKEN: ${{ steps.pin-app.outputs.token }}
+        run: |
+          gh api installation/repositories | jq -e --arg repo "$GITHUB_REPOSITORY" '
+            ([.repositories[].full_name] == [$repo]) and .total_count == 1'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: github.event_name != 'workflow_dispatch' || !inputs.check_pin_app
+        with:
+          fetch-depth: 0
+          token: ${{ steps.pin-app.outputs.token }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: github.event_name != 'workflow_dispatch' || !inputs.check_pin_app
+        with:
+          node-version: 22
+      - name: Propose the qualified pin
+        if: github.event_name != 'workflow_dispatch' || !inputs.check_pin_app
+        env:
+          GH_TOKEN: ${{ steps.pin-app.outputs.token }}
+          REPORT: ${{ needs.qualify.outputs.report }}
+        run: bash scripts/propose-update.sh
+  repair:
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.qualify.outputs.status == 'incompatible'
+    needs: qualify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      - name: Open a compatibility issue and optionally launch a repair agent
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURSOR_API_KEY: ${{ github.event_name == 'workflow_dispatch' && inputs.launch_repair_agent && secrets.CURSOR_API_KEY || '' }}
+          REPORT: ${{ needs.qualify.outputs.report }}
+        run: bash scripts/propose-update.sh
