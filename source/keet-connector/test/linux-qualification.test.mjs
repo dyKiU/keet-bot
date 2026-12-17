@@ -64,6 +64,7 @@ function installMocks(binDir, options) {
     duplicateWorkers,
     bareExecutable = true,
     archiveBytes,
+    archivePath,
   } = options;
 
   writeFileSync(join(binDir, "curl"), `#!/usr/bin/env bash
@@ -79,7 +80,7 @@ while [[ $# -gt 0 ]]; do
 done
 sim=${simulatedBytes}
 ${curlExit != null ? `exit ${curlExit}` : `if (( sim > max )); then exit 63; fi`}
-printf '%s' '${archiveBytes.toString("base64")}' | base64 -d >"$output"
+cp "${archivePath}" "$output"
 `, { mode: 0o755 });
 
   writeFileSync(join(binDir, "unsquashfs"), `#!/usr/bin/env bash
@@ -131,10 +132,13 @@ exec ${JSON.stringify(nodeBin)} "$@"
 
 function runQualifyLinux(options) {
   const binDir = mkdtempSync(join(tmpdir(), "keet-qualify-bin-"));
+  const fixtureDir = mkdtempSync(join(tmpdir(), "keet-qualify-fix-"));
   try {
     const appImage = buildAppImage(options.invalidMagic ? { magic: "bad!" } : {});
     const archiveBytes = buildArchiveBytes(appImage);
-    installMocks(binDir, { ...options, archiveBytes });
+    const archivePath = join(fixtureDir, "Keet-x64.tar.gz");
+    writeFileSync(archivePath, archiveBytes);
+    installMocks(binDir, { ...options, archiveBytes, archivePath });
     return spawnSync("bash", [qualifyLinux], {
       cwd: repo,
       encoding: "utf8",
@@ -143,6 +147,7 @@ function runQualifyLinux(options) {
     });
   } finally {
     rmSync(binDir, { recursive: true, force: true });
+    rmSync(fixtureDir, { recursive: true, force: true });
   }
 }
 
