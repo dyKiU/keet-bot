@@ -10,7 +10,7 @@ qualify() (
   set -euo pipefail
   archive="$scratch/Keet-x64.tar.gz"
   curl --proto '=https' --fail --silent --show-error --retry 2 --retry-max-time 120 \
-    --connect-timeout 10 --max-time 180 --max-filesize 400000000 \
+    --connect-timeout 10 --max-time 180 --max-filesize 500000000 \
     https://static.keet.io/downloads/latest/Keet-x64.tar.gz --output "$archive"
   archive_sha=$(sha256sum "$archive" | cut -d' ' -f1)
   timeout 45 tar -xOzf "$archive" ./Keet.AppImage >"$scratch/Keet.AppImage"

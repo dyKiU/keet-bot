@@ -17,7 +17,33 @@ const METHOD_IDS_426 = {
   "core.close": 222,
   "core.boot": 243,
 };
-const profiles = [["4.18", METHOD_IDS_418], ["4.23", METHOD_IDS_423], ["4.26", METHOD_IDS_426]] as const;
+// Keet 4.28 renumbered the registration table and removed pairIdentity and pairRoom.
+const METHOD_IDS_428 = {
+  "swarm.ready": 252,
+  "core.getVersion": 216,
+  "core.getIdentity": 83,
+  "core.confirmPairingRequest": 108,
+  "core.updateIdentityProfile": 88,
+  "core.startPairingIdentity": 110,
+  "core.createRoom": 7,
+  "core.startPairingRoom": 111,
+  "core.getRoomInfo": 13,
+  "core.subscribeRecentRooms": 23,
+  "core.createInvitation": 92,
+  "core.subscribeMembers": 50,
+  "core.addChatMessage": 151,
+  "core.getChatMessages": 161,
+  "core.getChatLength": 158,
+  "core.subscribeChatMessages": 170,
+  "core.close": 223,
+  "core.boot": 228,
+};
+const profiles = [
+  ["4.18", METHOD_IDS_418],
+  ["4.23", METHOD_IDS_423],
+  ["4.26", METHOD_IDS_426],
+  ["4.28", METHOD_IDS_428],
+] as const;
 type RpcProfile = typeof profiles[number][0];
 
 export class KeetRpcContractError extends Error {}
@@ -49,6 +75,10 @@ export function parseCurrentKeetMethodIds(source: string): Record<string, number
 
 export function assertCurrentKeetMethodIds(methods: Record<string, number>): void {
   selectCurrentKeetRpcProfile(methods);
+}
+
+export function currentKeetProfileSuppliesAppVersion(profile: RpcProfile): boolean {
+  return profile === "4.26" || profile === "4.28";
 }
 
 export function selectCurrentKeetRpcProfile(methods: Record<string, number>): {

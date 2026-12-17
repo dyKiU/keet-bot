@@ -17,7 +17,7 @@ import {
   type Keet418Any,
   type Keet418Api,
 } from "./keet418-rpc.js";
-import { assertCurrentKeetBundleCompatible } from "./keet-current-compat.js";
+import { assertCurrentKeetBundleCompatible, currentKeetProfileSuppliesAppVersion } from "./keet-current-compat.js";
 import { assertKeetWorkerSha256 } from "./worker-integrity.js";
 
 export interface StandaloneCore418Options {
@@ -71,7 +71,7 @@ export async function withStandaloneCore418<T>(
   }
   const compatibility = await assertCurrentKeetBundleCompatible(plan.appBundlePath, path.relative(plan.appBundlePath, plan.coreWorkerPath));
   let appVersion: string | undefined;
-  if (compatibility.profile === "4.26") {
+  if (currentKeetProfileSuppliesAppVersion(compatibility.profile)) {
     const metadata = JSON.parse(await readFile(path.join(plan.appBundlePath, "package.json"), "utf8"));
     if (typeof metadata.version !== "string" || !metadata.version.trim()) throw new Error("missing Keet app version");
     appVersion = metadata.version;
