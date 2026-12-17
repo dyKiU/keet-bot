@@ -215,6 +215,8 @@ test("accepts a 421,974,132-byte archive under the Linux curl cap", async () => 
   const offset = execFileSync(nodeBin, [elfParser, elfPath], { encoding: "utf8" }).trim();
   assert.match(offset, /^\d+$/);
 
+  if (process.platform !== "linux") return;
+
   const run = runQualifyLinux({ simulatedBytes: size });
   assert.ifError(run.error);
   const report = JSON.parse(run.stdout.trim());
@@ -233,16 +235,20 @@ test("accepts exactly 500,000,000 bytes under the Linux curl cap", () => {
   assert.equal(curlMaxFilesizeWouldBlock(size, 400_000_000), true);
   assert.equal(curlMaxFilesizeWouldBlock(size, readLinuxMaxFilesize()), false);
   assert.equal(readLinuxMaxFilesize(), 500_000_000);
+  if (process.platform !== "linux") return;
   const run = runQualifyLinux({ simulatedBytes: size });
   assert.ifError(run.error);
   assert.equal(JSON.parse(run.stdout.trim()).status, "qualified");
 });
 
 test("rejects 500,000,001 bytes before extraction", () => {
+  assert.equal(curlMaxFilesizeWouldBlock(500_000_001, readLinuxMaxFilesize()), true);
+  if (process.platform !== "linux") return;
   assertBlockedDownload(runQualifyLinux({ simulatedBytes: 500_000_001 }));
 });
 
 test("rejects a failed partial download", () => {
+  if (process.platform !== "linux") return;
   assertBlockedDownload(runQualifyLinux({ simulatedBytes: 1_000_000, curlExit: 22 }));
 });
 
@@ -253,13 +259,16 @@ test("rejects invalid AppImage filesystem magic", () => {
   const parse = spawnSync(nodeBin, [elfParser, elfPath], { encoding: "utf8" });
   assert.notEqual(parse.status, 0);
   assert.match(parse.stderr + parse.stdout, /SquashFS|filesystem/);
+  if (process.platform !== "linux") return;
   assertBlockedDownload(runQualifyLinux({ simulatedBytes: 1_000_000, invalidMagic: true }));
 });
 
 test("rejects duplicate workers", () => {
+  if (process.platform !== "linux") return;
   assertBlockedDownload(runQualifyLinux({ simulatedBytes: 1_000_000, duplicateWorkers: true }));
 });
 
 test("rejects a non-executable Bare runtime", () => {
+  if (process.platform !== "linux") return;
   assertBlockedDownload(runQualifyLinux({ simulatedBytes: 1_000_000, bareExecutable: false }));
 });
