@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { result } from "../../../compat/report.mjs";
@@ -82,6 +82,11 @@ sim=${simulatedBytes}
 ${curlExit != null ? `exit ${curlExit}` : `if (( sim > max )); then exit 63; fi`}
 cp "${archivePath}" "$output"
 `, { mode: 0o755 });
+  if (process.platform === "win32") {
+    const curlStub = readFileSync(join(binDir, "curl"));
+    writeFileSync(join(binDir, "curl.exe"), curlStub, { mode: 0o755 });
+    writeFileSync(join(binDir, "node.exe"), readFileSync(join(binDir, "node")), { mode: 0o755 });
+  }
 
   writeFileSync(join(binDir, "timeout"), `#!/usr/bin/env bash
 set -euo pipefail
@@ -92,9 +97,13 @@ exec "$@"
   writeFileSync(join(binDir, "sha256sum"), `#!/usr/bin/env bash
 set -euo pipefail
 target=$1
-digest=$(openssl dgst -sha256 "$target" | awk '{print $2}')
+digest=$(openssl dgst -sha256 "$target" | sed 's/^.*= //')
 printf '%s  %s\\n' "$digest" "$target"
 `, { mode: 0o755 });
+  if (process.platform === "win32") {
+    writeFileSync(join(binDir, "timeout.exe"), readFileSync(join(binDir, "timeout")));
+    writeFileSync(join(binDir, "sha256sum.exe"), readFileSync(join(binDir, "sha256sum")));
+  }
 
   writeFileSync(join(binDir, "unsquashfs"), `#!/usr/bin/env bash
 set -euo pipefail
@@ -144,10 +153,25 @@ exec ${JSON.stringify(nodeBin)} "$@"
 }
 
 function qualifyLinuxBash() {
+  if (process.platform === "darwin") {
+    const brewed = spawnSync("brew", ["--prefix", "bash"], { encoding: "utf8" });
+    if (brewed.status === 0) {
+      const fromBrew = join(brewed.stdout.trim(), "bin/bash");
+      if (existsSync(fromBrew)) return fromBrew;
+    }
+  }
   for (const candidate of ["/opt/homebrew/bin/bash", "/usr/local/bin/bash", "bash"]) {
     if (candidate === "bash" || existsSync(candidate)) return candidate;
   }
   return "bash";
+}
+
+function mockPathEnv(binDir) {
+  const prefix = `${binDir}${delimiter}`;
+  const pathValue = `${prefix}${process.env.PATH ?? ""}`;
+  return process.platform === "win32"
+    ? { ...process.env, PATH: pathValue, Path: `${prefix}${process.env.Path ?? process.env.PATH ?? ""}` }
+  : { ...process.env, PATH: pathValue };
 }
 
 function runQualifyLinux(options) {
@@ -162,7 +186,7 @@ function runQualifyLinux(options) {
     return spawnSync(qualifyLinuxBash(), [qualifyLinux], {
       cwd: repo,
       encoding: "utf8",
-      env: { ...process.env, PATH: `${binDir}:${process.env.PATH}` },
+      env: mockPathEnv(binDir),
       timeout: 60_000,
     });
   } finally {
