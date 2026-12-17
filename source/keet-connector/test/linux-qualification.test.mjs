@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -83,6 +83,19 @@ ${curlExit != null ? `exit ${curlExit}` : `if (( sim > max )); then exit 63; fi`
 cp "${archivePath}" "$output"
 `, { mode: 0o755 });
 
+  writeFileSync(join(binDir, "timeout"), `#!/usr/bin/env bash
+set -euo pipefail
+shift
+exec "$@"
+`, { mode: 0o755 });
+
+  writeFileSync(join(binDir, "sha256sum"), `#!/usr/bin/env bash
+set -euo pipefail
+target=$1
+digest=$(openssl dgst -sha256 "$target" | awk '{print $2}')
+printf '%s  %s\\n' "$digest" "$target"
+`, { mode: 0o755 });
+
   writeFileSync(join(binDir, "unsquashfs"), `#!/usr/bin/env bash
 set -euo pipefail
 dest=""
@@ -130,6 +143,13 @@ exec ${JSON.stringify(nodeBin)} "$@"
   }
 }
 
+function qualifyLinuxBash() {
+  for (const candidate of ["/opt/homebrew/bin/bash", "/usr/local/bin/bash", "bash"]) {
+    if (candidate === "bash" || existsSync(candidate)) return candidate;
+  }
+  return "bash";
+}
+
 function runQualifyLinux(options) {
   const binDir = mkdtempSync(join(tmpdir(), "keet-qualify-bin-"));
   const fixtureDir = mkdtempSync(join(tmpdir(), "keet-qualify-fix-"));
@@ -139,7 +159,7 @@ function runQualifyLinux(options) {
     const archivePath = join(fixtureDir, "Keet-x64.tar.gz");
     writeFileSync(archivePath, archiveBytes);
     installMocks(binDir, { ...options, archiveBytes, archivePath });
-    return spawnSync("bash", [qualifyLinux], {
+    return spawnSync(qualifyLinuxBash(), [qualifyLinux], {
       cwd: repo,
       encoding: "utf8",
       env: { ...process.env, PATH: `${binDir}:${process.env.PATH}` },
