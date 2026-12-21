@@ -1,8 +1,8 @@
 {
-  "appVersion": "4.27.2",
-  "archiveSha256": "92625339f6e4c1e46b87aceaac9ae4d256e5603a4a2ff50b528806054385eb85",
-  "workerSha256": "08ff2353abeff861d82d71a799b724c27868e90d07c4ed0b89d3f73622a3a476",
-  "coreVersion": "4.27.3",
-  "abi": 41,
+  "appVersion": "4.28.2",
+  "archiveSha256": "0e890e5fcdcafe4a7305798416c6cdb8b1340cea027ffb15ac2fc787407cdb47",
+  "workerSha256": "d97879a1979fa9d61eb426b59a1d34b9d4733cda1a4f60239f982264b55382a8",
+  "coreVersion": "4.28.4",
+  "abi": 42,
   "requiredMethods": 20
 }
